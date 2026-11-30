@@ -23,6 +23,9 @@ class DashboardStats {
     this.lastScrapedAt,
   });
 
+  int get ceTotal => ceNoExpTotal + ceExpTotal;
+  int get ceActive => ceNoExpActive + ceExpActive;
+
   factory DashboardStats.fromJson(Map<String, dynamic> json) {
     int toInt(dynamic v) => int.tryParse(v?.toString() ?? '0') ?? 0;
     return DashboardStats(

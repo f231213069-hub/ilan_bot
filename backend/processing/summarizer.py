@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 def _detect_application_method(text: str) -> str:
     lowered = tr_lower(text)
-    if "kariyer kapısı" in lowered or "isealimkariyerkapisi" in lowered:
+    if "kariyer kapısı" in lowered or "isealimkariyerkapisi" in lowered or "kariyerkapisi" in lowered:
         return "e-Devlet / Kariyer Kapısı üzerinden online"
     if "ösym" in lowered and "ais" in lowered:
         return "ÖSYM AİS üzerinden tercih"
@@ -25,13 +25,13 @@ def _detect_application_method(text: str) -> str:
         return "e-Devlet üzerinden online"
     if "şahsen" in lowered or "posta" in lowered:
         return "Şahsen veya posta yoluyla"
-    return "İlan metninde belirtilen kurum portalı üzerinden"
+    return "Kurum resmi web sitesi / Kariyer portalı"
 
 
 def _detect_exam_info(text: str, tags: list[str]) -> str:
     lowered = tr_lower(text)
     if "Mülakatsız" in tags:
-        return "Mülakatsız (KPSS puan sıralamasına göre yerleştirme)"
+        return "Mülakatsız (KPSS puan sıralaması)"
     has_written = bool(re.search(r"yazılı\s+sınav|test\s+usulü", lowered))
     has_oral = bool(re.search(r"sözlü\s+sınav|mülakat", lowered))
     if has_written and has_oral:
@@ -40,7 +40,7 @@ def _detect_exam_info(text: str, tags: list[str]) -> str:
         return "Sözlü sınav / Mülakat"
     if has_written:
         return "Yazılı sınav"
-    return "İlan detayında belirtilmektedir"
+    return "İlan metninde belirtilmektedir"
 
 
 def build_rule_based_summary(raw: RawIlan, cls: ClassificationResult) -> dict[str, Any]:
@@ -57,14 +57,12 @@ def build_rule_based_summary(raw: RawIlan, cls: ClassificationResult) -> dict[st
 
     notes: list[str] = []
     if cls.is_ce_eligible and not cls.is_shared_pool:
-        notes.append("Bilgisayar Mühendisliği (4531) doğrudan kapsamda.")
+        notes.append("Lisans Bilgisayar / Yazılım Mühendisliği (4531/SBP) kapsamında.")
     elif cls.is_ce_eligible and cls.is_shared_pool:
-        notes.append("Ortak havuz ilanı (Bilgisayar Mühendisliği başvurabilir).")
+        notes.append("4001 Nitelik Kodu (Tüm lisans mezunları başvurabilir).")
 
     if cls.requires_experience:
-        notes.append("Mesleki deneyim / tecrübe şartı aranmaktadır.")
-    else:
-        notes.append("Yeni mezun / deneyimsiz adaylar başvurabilir.")
+        notes.append("Mesleki tecrübe / SBP şartı bulunmaktadır.")
 
     return {
         "kurum": raw.institution,
@@ -72,19 +70,17 @@ def build_rule_based_summary(raw: RawIlan, cls: ClassificationResult) -> dict[st
         "kontenjan": cls.quota,
         "kpss_sarti": kpss_str,
         "yds_sarti": cls.yds_requirement or "Belirtilmemiş / Yok",
-        "deneyim_durumu": "Deneyim isteniyor (SBP / Tecrübeli)" if cls.requires_experience else "Deneyim aranmıyor (0 yıl)",
+        "deneyim_durumu": "Tecrübe Şartlı / SBP" if cls.requires_experience else "Deneyim Şartsız (Yeni Mezun Uygun)",
         "basvuru_sekli": _detect_application_method(raw.raw_text),
         "basvuru_tarihleri": f"{pub_str} - {dead_str}",
         "sinav_mulakat": _detect_exam_info(raw.raw_text, cls.tags),
+        "resmi_ilan_url": cls.official_url,
+        "basvuru_url": cls.application_url,
         "notlar": notes,
     }
 
 
 def summarize_ilan(raw: RawIlan, cls: ClassificationResult) -> dict[str, Any]:
-    """
-    Önce kural tabanlı hızlı özet üretir.
-    Eğer LLM_API_KEY tanımlıysa ve ilan PC Müh. için uygunsa LLM ile zenginleştirir.
-    """
     base_summary = build_rule_based_summary(raw, cls)
 
     if not settings.llm_api_key or not cls.is_ce_eligible or len(raw.raw_text.strip()) < 100:

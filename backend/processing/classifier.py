@@ -5,64 +5,45 @@ from datetime import date
 from models import RawIlan
 from processing.dedup import tr_lower
 
-# Doğrudan Bilgisayar Mühendisliği (4531) sinyalleri
+# SADECE Lisans Bilgisayar Mühendisliği (4531), Yazılım Mühendisliği (4533) ve SBP
+# (Önlisans Bilgisayar Programcılığı / Teknolojisi / Operatörlüğü kesinlikle eşleşmez!)
 DIRECT_CE_PATTERNS = [
     r"\b4531\b",
+    r"\b4533\b",
     r"bilgisayar\s+mühendis",
+    r"yazılım\s+mühendis",
     r"bilgisayar\s+ve\s+yazılım\s+mühendis",
-    r"bilgisayar\s*/\s*yazılım",
     r"yazılım\s+ve\s+bilgisayar\s+mühendis",
+    r"bilgisayar\s*/\s*yazılım\s+mühendis",
     r"sözleşmeli\s+bilişim\s+personeli",
-    r"\bsbp\b",
-    r"bilişim\s+uzman",
-    r"sistem\s+çözümleyici",
-    r"programcı",
-    r"çözümleyici",
 ]
 
-# Bilgisayar Mühendislerini de kapsayan GERÇEK Ortak Havuz sinyalleri
-# (Not: Uzman Yrd., Müfettiş Yrd., Kontrolör, Kaymakam tek başına ortak havuz DEĞİLDİR;
-#  çoğu yalnızca İİBF/Hukuk/SBF mezunlarını alır.)
+# SADECE 4001 Nitelik Kodu (Herhangi bir lisans programı ortak havuzu)
 SHARED_POOL_PATTERNS = [
     r"\b4001\b",
-    r"herhangi\s+bir\s+lisans\s+program",
-    r"tüm\s+lisans\s+(?:bölüm|program)",
-    r"mühendislik\s+fakültelerinin\s+(?:herhangi|tüm|ilgili)",
-    r"mühendislik\s+fakültesi\s+mezun",
-    r"mühendislik\s+bölümlerinden\s+mezun",
+    r"herhangi\s+bir\s+lisans\s+programından\s+mezun",
 ]
 
-# Sadece başka bölümlere (İİBF/Hukuk/Sağlık/Öğretmenlik/İnşaat vb.) özel ilan sinyalleri
-EXCLUSION_ONLY_PATTERNS = [
-    r"sadece\s+hukuk\s+fakültesi",
-    r"yalnızca\s+hukuk",
-    r"tıp\s+fakültesi\s+mezunu",
-    r"hemşirelik\s+bölümü",
-    r"eczacılık\s+fakültesi",
-    r"diş\s+hekimliği",
-    r"veteriner\s+fakültesi",
-    r"stajyer\s+hazine\s+kontrolör",
-    r"kaymakam\s+aday",
-]
-
-# Deneyim şartı sinyalleri (SBP veya 2+ yıl mesleki tecrübe)
+# Deneyim şartı sinyalleri (etiketleme / özet için bilgi amaçlı tutulur)
 EXPERIENCE_PATTERNS = [
     r"sözleşmeli\s+bilişim\s+personeli",
-    r"\bsbp\b",
     r"en\s+az\s+\d+\s*(?:\([a-zçğıöşü]+\))?\s*yıl\s+(?:mesleki\s+)?(?:tecrübe|deneyim|çalışmış)",
     r"en\s+az\s+(?:iki|üç|dört|beş|altı|yedi|sekiz)\s+yıl\s+(?:mesleki\s+)?(?:tecrübe|deneyim)",
-    r"\b[2-9]\s*-\s*\d+\s*yıl\s+(?:mesleki\s+)?(?:tecrübe|deneyim)",
-    r"mesleki\s+tecrübe\s+şartı",
     r"büyük\s+ölçekli\s+bilgi\s+işlem\s+birimlerinde",
     r"375\s+sayılı\s+kanun\s+hükmünde\s+kararnamenin\s+ek\s+6",
 ]
 
-# Kurum / Kaynak bazlı Banka & Savunma sinyalleri
 BANK_DEFENSE_KEYWORDS = [
     "ziraat", "halkbank", "vakıfbank", "vakifbank", "tcmb", "merkez bankası",
     "aselsan", "havelsan", "tusaş", "tusas", "roketsan", "stm", "tübitak", "tubitak",
     "vizyonergenc", "savunma sanayii",
 ]
+
+# Resmi kurum web adreslerini metinden yakalamak için regex
+OFFICIAL_URL_REGEX = re.compile(
+    r"(?:https?://|www\.)[a-zA-Z0-9._-]+\.(?:gov|edu|bel|org|tsk|pol)\.tr(?:/[a-zA-Z0-9._/?=&%#-]*)?",
+    flags=re.IGNORECASE,
+)
 
 
 @dataclass
@@ -76,14 +57,76 @@ class ClassificationResult:
     min_kpss_score: float | None = None
     yds_requirement: str | None = None
     quota: int | None = None
+    official_url: str | None = None
+    application_url: str | None = None
 
 
 def _any_match(patterns: list[str], text: str) -> bool:
     return any(re.search(p, text, flags=re.IGNORECASE) for p in patterns)
 
 
+def clean_institution_name(title: str, fallback: str = "") -> str:
+    """'Gelir İdaresi Başkanlığı 138 Sözleşmeli Personel Alacak' -> 'Gelir İdaresi Başkanlığı'."""
+    t = title.strip()
+    # İlk sayı veya alım kelimesinden öncesini kurum adı olarak al
+    m = re.split(
+        r"\s+(?:\d[\d.]*\s+|sözleşmeli\b|kadrolu\b|personel\b|memur\b|işçi\b|uzman\b|müfettiş\b|öğretim\b|araştırma\b)",
+        t,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )
+    candidate = m[0].strip(" -–:.,") if m else ""
+    if len(candidate) >= 3:
+        return candidate[:150]
+    return (fallback or t[:80]).strip()
+
+
+def extract_official_links(raw_text: str, source_url: str, pdf_url: str | None = None) -> tuple[str | None, str | None]:
+    """
+    İlan metninden:
+    1) Doğrudan resmi kurum duyuru linkini (.gov.tr / .edu.tr / .bel.tr)
+    2) Başvuru portalı linkini (Kariyer Kapısı / e-Devlet / İŞKUR)
+    çıkarır. Böylece kullanıcı memurlar.net gibi reklamlı sitelere yönlendirilmez.
+    """
+    # Eğer kaynağın kendisi zaten resmi siteyse (.gov.tr, .edu.tr, .bel.tr)
+    if re.search(r"\.(?:gov|edu|bel)\.tr", source_url, flags=re.IGNORECASE):
+        official = pdf_url or source_url
+    else:
+        official = pdf_url
+
+    found_urls: list[str] = []
+    for match in OFFICIAL_URL_REGEX.finditer(raw_text or ""):
+        u = match.group(0).rstrip(".,;:)")
+        if not u.lower().startswith("http"):
+            u = f"https://{u}"
+        if u not in found_urls:
+            found_urls.append(u)
+
+    app_url: str | None = None
+    inst_url: str | None = None
+
+    for u in found_urls:
+        low = u.lower()
+        if "kariyerkapisi" in low or "isealimkariyerkapisi" in low:
+            app_url = app_url or "https://isealimkariyerkapisi.cbiko.gov.tr"
+        elif "turkiye.gov.tr" in low:
+            app_url = app_url or u
+        elif "iskur.gov.tr" in low:
+            app_url = app_url or u
+        elif "osym.gov.tr" in low:
+            inst_url = inst_url or u
+            app_url = app_url or "https://ais.osym.gov.tr"
+        else:
+            inst_url = inst_url or u
+
+    if not app_url and ("kariyer kapısı" in tr_lower(raw_text or "")):
+        app_url = "https://isealimkariyerkapisi.cbiko.gov.tr"
+
+    best_official = inst_url or official or app_url
+    return best_official, app_url
+
+
 def _extract_kpss(text: str) -> tuple[str | None, float | None]:
-    # Ör: KPSS P3 puan türünden en az 70, KPSSP3 75, P1-P2-P3 80 puan
     kpss_type = None
     min_score = None
 
@@ -134,34 +177,36 @@ def _extract_yds(text: str) -> str | None:
 
 
 def _extract_quota(title: str, text: str) -> int | None:
-    # Önce başlıkta ara: "25 Uzman Yardımcısı", "120 Personel Alımı"
     for target in (title, text[:1200]):
         m = re.search(
-            r"\b(\d{1,4})\s*(?:adet\s+)?(?:kişi|personel|memur|mühendis|uzman|yardımcı|bilişim|işçi|kadro|pozisyon)",
+            r"\b(\d{1,4}(?:\.\d{3})?)\s*(?:adet\s+)?(?:kişi|personel|memur|mühendis|uzman|müfettiş|yardımcı|bilişim|işçi|kadro|pozisyon|stajyer|kaymakam)",
             target,
             flags=re.IGNORECASE,
         )
         if m:
-            val = int(m.group(1))
+            val = int(m.group(1).replace(".", ""))
             if 1 <= val <= 50000:
                 return val
     return None
 
 
 def classify_ilan(raw: RawIlan) -> ClassificationResult:
-    """Ham ilanı Bilgisayar Mühendisliği (4531), deneyim ve etiket kurallarına göre sınıflandırır."""
+    """
+    Yalnızca Lisans Bilgisayar Mühendisliği (4531), Yazılım Mühendisliği (4533),
+    Sözleşmeli Bilişim Personeli (SBP) ve 4001 nitelik kodlu ilanları PC Müh. olarak işaretler.
+    Önlisans (Bilgisayar Programcılığı / Teknolojisi / Operatörlüğü) ilanlarını kesinlikle dışlar.
+    """
     combined = tr_lower(f"{raw.institution}\n{raw.title}\n{raw.raw_text}")
     title_lower = tr_lower(raw.title)
     inst_lower = tr_lower(raw.institution)
 
     direct_ce = _any_match(DIRECT_CE_PATTERNS, combined)
-    shared_pool = _any_match(SHARED_POOL_PATTERNS, combined)
-    excluded_only = _any_match(EXCLUSION_ONLY_PATTERNS, combined)
+    shared_pool_4001 = _any_match(SHARED_POOL_PATTERNS, combined)
 
     if direct_ce:
         is_ce_eligible = True
         is_shared_pool = False
-    elif shared_pool and not excluded_only:
+    elif shared_pool_4001:
         is_ce_eligible = True
         is_shared_pool = True
     else:
@@ -170,12 +215,9 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
 
     requires_experience = _any_match(EXPERIENCE_PATTERNS, combined)
 
-    # Etiketler ve Ana Kategori
     tags: list[str] = []
-    category_tag = "Diger"
-
-    is_sbp = bool(re.search(r"sözleşmeli\s+bilişim\s+personeli|\bsbp\b", combined))
-    is_uzman_yrd = bool(re.search(r"uzman\s+yardımcı|müfettiş\s+yardımcı|denetçi\s+yardımcı|kontrolör\s+yardımcı", combined))
+    is_sbp = bool(re.search(r"sözleşmeli\s+bilişim\s+personeli", combined))
+    is_uzman_yrd = bool(re.search(r"uzman\s+yardımcı|müfettiş\s+yardımcı|denetçi\s+yardımcı|kontrolör", combined))
     is_merkezi = bool(re.search(r"merkezi\s+yerleştirme|kpss-202\d/\d|ösym\s+tercih", combined)) or raw.source == "osym"
     is_akademik = bool(re.search(r"öğretim\s+görevlisi|araştırma\s+görevlisi|doktor\s+öğretim|profesör|doçent", combined)) or raw.source == "yok_akademik"
     is_bank_def = any(kw in inst_lower or kw in title_lower for kw in BANK_DEFENSE_KEYWORDS)
@@ -183,6 +225,9 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
     if is_sbp:
         category_tag = "SBP"
         tags.append("SBP")
+    elif shared_pool_4001 and not direct_ce:
+        category_tag = "4001"
+        tags.append("4001")
     elif is_uzman_yrd:
         category_tag = "Uzman Yrd."
         tags.append("Uzman Yrd.")
@@ -199,16 +244,16 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
         category_tag = "Açıktan"
         tags.append("Açıktan")
 
-    if is_shared_pool:
-        tags.append("Ortak Havuz")
+    if direct_ce and not is_sbp:
+        tags.append("4531 / Müh.")
+    if is_shared_pool and "4001" not in tags:
+        tags.append("4001")
 
-    # Mülakatlı / Mülakatsız ayrımı
     if re.search(r"sözlü\s+sınav|mülakat\s+yapılacak|sözlü\s+mülakat|uygulamalı\s+ve\s+sözlü", combined):
         tags.append("Mülakatlı")
     elif re.search(r"mülakat\s+yapılmaksızın|sözlü\s+sınav\s+yapılmaksızın|kpss\s+puan\s+sıralamasına\s+göre", combined) or is_merkezi:
         tags.append("Mülakatsız")
 
-    # 4/A - 4/B - İşçi
     if re.search(r"\b4/b\b|sözleşmeli\s+personel", combined) and "SBP" not in tags:
         tags.append("4/B")
     elif re.search(r"\b4/a\b|kadrolu\s+memur", combined):
@@ -219,6 +264,7 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
     kpss_type, min_kpss_score = _extract_kpss(combined)
     yds_requirement = _extract_yds(combined)
     quota = _extract_quota(title_lower, combined)
+    official_url, app_url = extract_official_links(raw.raw_text, raw.source_url, raw.pdf_url)
 
     return ClassificationResult(
         is_ce_eligible=is_ce_eligible,
@@ -230,6 +276,8 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
         min_kpss_score=min_kpss_score,
         yds_requirement=yds_requirement,
         quota=quota,
+        official_url=official_url,
+        application_url=app_url,
     )
 
 

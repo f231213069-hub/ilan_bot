@@ -24,15 +24,13 @@ final dashboardStatsProvider = FutureProvider<DashboardStats>((ref) async {
   return ref.watch(ilanRepositoryProvider).fetchDashboardStats();
 });
 
-// Arama ve Filtre State'leri
 final searchQueryProvider = StateProvider<String>((ref) => '');
 final onlyActiveProvider = StateProvider<bool>((ref) => false);
 final selectedTagProvider = StateProvider<String?>((ref) => null);
 
 enum IlanBucket {
-  ceNoExp, // Sekme 1 -> Alt Sekme 1: PC Müh. (Deneyim İstemeyenler)
-  ceExp,   // Sekme 1 -> Alt Sekme 2: PC Müh. (Deneyim İsteyenler - SBP vb.)
-  other,   // Sekme 2: PC Müh. Başvuramadığı Tüm İlanlar
+  ce,    // Sekme 1: PC & Yazılım Müh. + SBP + 4001 (Birleşik)
+  other, // Sekme 2: Diğer Kamu İlanları (Büro personeli, hemşire, önlisans vb.)
 }
 
 final filteredIlanlarProvider =
@@ -44,23 +42,11 @@ final filteredIlanlarProvider =
 
   return ilanlarAsync.whenData((list) {
     return list.where((ilan) {
-      // 1. Sekme kırılımı
-      switch (bucket) {
-        case IlanBucket.ceNoExp:
-          if (!ilan.isCeEligible || ilan.requiresExperience) return false;
-          break;
-        case IlanBucket.ceExp:
-          if (!ilan.isCeEligible || !ilan.requiresExperience) return false;
-          break;
-        case IlanBucket.other:
-          if (ilan.isCeEligible) return false;
-          break;
-      }
+      if (bucket == IlanBucket.ce && !ilan.isCeEligible) return false;
+      if (bucket == IlanBucket.other && ilan.isCeEligible) return false;
 
-      // 2. Sadece aktifler filtresi
       if (onlyActive && !ilan.isActive) return false;
 
-      // 3. Etiket filtresi
       if (selectedTag != null &&
           selectedTag.isNotEmpty &&
           ilan.categoryTag != selectedTag &&
@@ -68,7 +54,6 @@ final filteredIlanlarProvider =
         return false;
       }
 
-      // 4. Arama (Kurum, başlık, kategori)
       if (query.isNotEmpty) {
         final hay =
             '${ilan.institution} ${ilan.title} ${ilan.categoryTag} ${ilan.tags.join(" ")}'

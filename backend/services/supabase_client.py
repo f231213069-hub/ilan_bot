@@ -78,11 +78,13 @@ class SupabaseRepository:
         for item in items:
             row = item.to_db_dict()
             if item.source_url in existing_urls or item.content_hash in existing_hashes:
-                # Mevcut ilanın aktiflik, sınıflandırma ve özet bilgilerini güncelle
+                # Mevcut ilanın kurum, resmi link, aktiflik, sınıflandırma ve özet bilgilerini güncelle
                 (
                     self.client.table("ilanlar")
                     .update(
                         {
+                            "institution": row["institution"],
+                            "pdf_url": row["pdf_url"],
                             "deadline": row["deadline"],
                             "is_active": row["is_active"],
                             "is_ce_eligible": row["is_ce_eligible"],
@@ -91,6 +93,7 @@ class SupabaseRepository:
                             "category_tag": row["category_tag"],
                             "tags": row["tags"],
                             "summary_json": row["summary_json"],
+                            "raw_text": row["raw_text"],
                         }
                     )
                     .eq("source_url", item.source_url)

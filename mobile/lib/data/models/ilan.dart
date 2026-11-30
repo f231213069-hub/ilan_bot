@@ -43,7 +43,6 @@ class Ilan {
     required this.rawText,
   });
 
-  /// Son 3 gün uyarısı kontrolü
   bool get isUrgent {
     if (!isActive || deadline == null) return false;
     final now = DateTime.now();
@@ -62,9 +61,61 @@ class Ilan {
   String? get kpssBadgeText {
     if (kpssType == null && minKpssScore == null) return null;
     if (kpssType != null && minKpssScore != null) {
-      return '$kpssType - ${minKpssScore!.toStringAsFixed(0)}+';
+      return '$kpssType ${minKpssScore!.toStringAsFixed(0)}+';
     }
-    return kpssType ?? '${minKpssScore!.toStringAsFixed(0)}+';
+    return kpssType ?? '${minKpssScore!.toStringAsFixed(0)}+ KPSS';
+  }
+
+  /// Asla reklamlı memurlar.net'e gitmez; doğrudan resmi .gov.tr / .edu.tr / .bel.tr linkini döner.
+  String get officialUrl {
+    final fromSummary = summaryJson['resmi_ilan_url']?.toString();
+    if (fromSummary != null &&
+        fromSummary.isNotEmpty &&
+        !fromSummary.contains('memurlar.net')) {
+      return fromSummary;
+    }
+    if (pdfUrl != null &&
+        pdfUrl!.isNotEmpty &&
+        !pdfUrl!.contains('memurlar.net')) {
+      return pdfUrl!;
+    }
+    if (!sourceUrl.contains('memurlar.net')) {
+      return sourceUrl;
+    }
+    final app = applicationUrl;
+    if (app != null && app.isNotEmpty) return app;
+    return 'https://isealimkariyerkapisi.cbiko.gov.tr';
+  }
+
+  String? get applicationUrl {
+    final app = summaryJson['basvuru_url']?.toString();
+    if (app != null && app.isNotEmpty) return app;
+    if (rawText.toLowerCase().contains('kariyer kapısı')) {
+      return 'https://isealimkariyerkapisi.cbiko.gov.tr';
+    }
+    return null;
+  }
+
+  String get officialDomainLabel {
+    try {
+      final host = Uri.parse(officialUrl).host.replaceFirst('www.', '');
+      if (host.isNotEmpty) return host;
+    } catch (_) {}
+    return 'Resmi Site';
+  }
+
+  String get initials {
+    final words = institution
+        .replaceAll(RegExp(r'^(T\.C\.|TC)\s*', caseSensitive: false), '')
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return 'Kİ';
+    if (words.length == 1) {
+      final w = words[0];
+      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${words[0][0]}${words[1][0]}'.toUpperCase();
   }
 
   factory Ilan.fromJson(Map<String, dynamic> json) {

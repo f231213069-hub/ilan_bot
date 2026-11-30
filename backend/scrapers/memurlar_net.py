@@ -4,6 +4,7 @@ from urllib.parse import urljoin
 
 from config import settings
 from models import RawIlan
+from processing.classifier import clean_institution_name, extract_official_links
 from processing.dedup import parse_turkish_date
 from scrapers.base import BaseScraper
 from scrapers.registry import register_scraper
@@ -13,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 @register_scraper
 class MemurlarNetScraper(BaseScraper):
-    """Memurlar.net Kamu Personeli İlanları (ilan.memurlar.net)."""
+    """Memurlar.net Kamu Personeli İlanları - Sadece temiz ilan metnini ve resmi kurum URL'sini çeker."""
 
     source_name = "memurlar_net"
     base_url = "https://ilan.memurlar.net"
@@ -40,11 +41,7 @@ class MemurlarNetScraper(BaseScraper):
                 href = a_tag.get("href")
                 if not href:
                     continue
-                if href.startswith("//"):
-                    full_url = f"https:{href}"
-                else:
-                    full_url = urljoin(self.base_url, href)
-
+                full_url = f"https:{href}" if href.startswith("//") else urljoin(self.base_url, href)
                 if full_url in seen_urls or not full_url.endswith(".html"):
                     continue
                 seen_urls.add(full_url)
@@ -67,35 +64,56 @@ class MemurlarNetScraper(BaseScraper):
             logger.warning("[memurlar_net] Detay alınamadı (%s): %s", url, exc)
             return None
 
-        title_el = soup.select_one("h1")
+        content_box = soup.select_one("div.content-detail") or soup
+        title_el = content_box.select_one("h1.title, h1")
         title = title_el.get_text(" ", strip=True) if title_el else fallback_title
 
-        article = soup.select_one("article, .Detail, .ilan-detay, main") or soup.body
-        raw_text = article.get_text("\n", strip=True) if article else ""
+        desc_el = content_box.select_one("h2.description")
+        desc_text = desc_el.get_text(" ", strip=True) if desc_el else ""
 
+        # YALNIZCA asıl ilan gövdesini al (yan menü ve reklam widget'larını temizle)
+        detail_div = content_box.select_one("div.detail") or content_box.select_one("article")
+        if detail_div:
+            for junk in detail_div.select(".widget-article, script, style, .social"):
+                junk.decompose()
+            raw_text = detail_div.get_text("\n", strip=True)
+        else:
+            raw_text = desc_text
+
+        # Yayın tarihi: <time datetime="2026-11-28T01:31">
         pub_date = date.today()
-        deadline = None
-        for line in raw_text.splitlines():
-            low = line.lower()
-            if ("yayın" in low or "ilan tarihi" in low) and parse_turkish_date(line):
-                pub_date = parse_turkish_date(line) or pub_date
-            if ("son başvuru" in low or "bitiş" in low) and not deadline:
-                deadline = parse_turkish_date(line)
+        time_el = content_box.select_one("time[datetime]")
+        if time_el and time_el.get("datetime"):
+            parsed_dt = parse_turkish_date(time_el["datetime"])
+            if parsed_dt:
+                pub_date = parsed_dt
+
+        # Son başvuru tarihi: önce h2.description içinde ("Son başvuru tarihi 9 Aralık 2026"), yoksa metinde
+        deadline = parse_turkish_date(desc_text) if "son başvuru" in desc_text.lower() else None
+        if not deadline:
+            for line in raw_text.splitlines():
+                low = line.lower()
+                if "son başvuru" in low or "bitiş tarih" in low:
+                    deadline = parse_turkish_date(line)
+                    if deadline:
+                        break
 
         pdf_url = None
-        pdf_link = soup.select_one("a[href$='.pdf'], a[href*='.pdf?']")
-        if pdf_link and pdf_link.get("href"):
-            href = pdf_link["href"]
-            pdf_url = f"https:{href}" if href.startswith("//") else urljoin(self.base_url, href)
+        if detail_div:
+            pdf_link = detail_div.select_one("a[href$='.pdf'], a[href*='.pdf?']")
+            if pdf_link and pdf_link.get("href"):
+                href = pdf_link["href"]
+                pdf_url = f"https:{href}" if href.startswith("//") else urljoin(self.base_url, href)
 
-        institution = " ".join(title.split()[:4])
+        institution = clean_institution_name(title)
+        official_url, _ = extract_official_links(raw_text, url, pdf_url)
 
         return RawIlan(
             title=title[:300],
             institution=institution[:200],
             source=self.source_name,
             source_url=url,
-            pdf_url=pdf_url,
+            pdf_url=pdf_url or official_url,
             publish_date=pub_date,
             deadline=deadline,
             raw_text=raw_text,

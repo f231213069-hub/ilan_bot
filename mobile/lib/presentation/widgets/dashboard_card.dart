@@ -9,159 +9,229 @@ class DashboardCard extends StatelessWidget {
   const DashboardCard({super.key, required this.stats});
 
   String _formatLastScraped(DateTime? dt) {
-    if (dt == null) return 'Son tarama: Henüz yapılmadı';
+    if (dt == null) return 'Güncelleniyor';
     final now = DateTime.now();
     final isToday =
         dt.year == now.year && dt.month == now.month && dt.day == now.day;
     final timeStr = DateFormat('HH:mm').format(dt);
-    if (isToday) return 'Son tarama: Bugün $timeStr';
-    return 'Son tarama: ${DateFormat('dd.MM.yyyy HH:mm').format(dt)}';
+    if (isToday) return 'Bugün $timeStr';
+    return DateFormat('dd.MM HH:mm').format(dt);
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Card(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      color: cs.surfaceContainerHighest.withOpacity(0.55),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.analytics_outlined, size: 18, color: cs.primary),
-                const SizedBox(width: 6),
-                Text(
-                  '2026 KPSS Sonrası Özet',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const Spacer(),
-                Text(
-                  _formatLastScraped(stats.lastScrapedAt),
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
-                      ?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                _StatPill(
-                  label: 'Toplam',
-                  value: '${stats.totalCount}',
-                  color: cs.primary,
-                ),
-                const SizedBox(width: 8),
-                _StatPill(
-                  label: 'Aktif',
-                  value: '${stats.activeCount}',
-                  color: Colors.green.shade700,
-                ),
-                const SizedBox(width: 8),
-                _StatPill(
-                  label: 'Süresi Dolan',
-                  value: '${stats.expiredCount}',
-                  color: Colors.grey.shade600,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                _MiniBreakdown(
-                  label: 'PC Müh. (Deneyimsiz)',
-                  active: stats.ceNoExpActive,
-                  total: stats.ceNoExpTotal,
-                ),
-                _MiniBreakdown(
-                  label: 'PC Müh. (SBP/Deneyimli)',
-                  active: stats.ceExpActive,
-                  total: stats.ceExpTotal,
-                ),
-                _MiniBreakdown(
-                  label: 'Diğer',
-                  active: stats.otherActive,
-                  total: stats.otherTotal,
-                ),
-              ],
-            ),
-          ],
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF2563EB)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E3A8A).withValues(alpha: 0.25),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.radar_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '2026 KPSS İlan Özeti',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF4ADE80),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _formatLastScraped(stats.lastScrapedAt),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _GlassStatBox(
+                label: 'Toplam İlan',
+                value: '${stats.totalCount}',
+                accentColor: Colors.white,
+              ),
+              const SizedBox(width: 8),
+              _GlassStatBox(
+                label: 'Aktif Başvuru',
+                value: '${stats.activeCount}',
+                accentColor: const Color(0xFF4ADE80),
+              ),
+              const SizedBox(width: 8),
+              _GlassStatBox(
+                label: 'Süresi Dolan',
+                value: '${stats.expiredCount}',
+                accentColor: const Color(0xFFCBD5E1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.terminal_rounded,
+                          size: 15, color: Color(0xFF93C5FD)),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'PC & Yazılım / 4001: ${stats.ceActive}/${stats.ceTotal}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 14,
+                  color: Colors.white.withValues(alpha: 0.2),
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.account_balance_rounded,
+                          size: 14, color: Color(0xFFCBD5E1)),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Diğer: ${stats.otherActive}/${stats.otherTotal}',
+                          style: const TextStyle(
+                            color: Color(0xFFE2E8F0),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StatPill extends StatelessWidget {
+class _GlassStatBox extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final Color accentColor;
 
-  const _StatPill({
+  const _GlassStatBox({
     required this.label,
     required this.value,
-    required this.color,
+    required this.accentColor,
   });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.12),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withOpacity(0.3)),
+          color: Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.14),
+          ),
         ),
         child: Column(
           children: [
             Text(
               value,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: accentColor,
+                height: 1.1,
+              ),
             ),
+            const SizedBox(height: 3),
             Text(
               label,
-              style: Theme.of(context).textTheme.labelSmall,
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.white.withValues(alpha: 0.8),
+                fontWeight: FontWeight.w500,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _MiniBreakdown extends StatelessWidget {
-  final String label;
-  final int active;
-  final int total;
-
-  const _MiniBreakdown({
-    required this.label,
-    required this.active,
-    required this.total,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      '$label: $active/$total',
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
     );
   }
 }
