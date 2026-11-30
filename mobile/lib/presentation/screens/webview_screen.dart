@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class InAppDocumentScreen extends StatefulWidget {
@@ -19,24 +18,26 @@ class InAppDocumentScreen extends StatefulWidget {
 }
 
 class _InAppDocumentScreenState extends State<InAppDocumentScreen> {
-  WebViewController? _webController;
+  late final WebViewController _webController;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.isPdf) {
-      _webController = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setNavigationDelegate(
-          NavigationDelegate(
-            onPageFinished: (_) {
-              if (mounted) setState(() => _loading = false);
-            },
-          ),
-        )
-        ..loadRequest(Uri.parse(widget.url));
-    }
+    final targetUrl = widget.isPdf
+        ? 'https://docs.google.com/gview?embedded=true&url=${Uri.encodeComponent(widget.url)}'
+        : widget.url;
+
+    _webController = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (mounted) setState(() => _loading = false);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(targetUrl));
   }
 
   @override
@@ -49,16 +50,12 @@ class _InAppDocumentScreenState extends State<InAppDocumentScreen> {
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: widget.isPdf
-          ? SfPdfViewer.network(widget.url)
-          : Stack(
-              children: [
-                if (_webController != null)
-                  WebViewWidget(controller: _webController!),
-                if (_loading)
-                  const Center(child: CircularProgressIndicator()),
-              ],
-            ),
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _webController),
+          if (_loading) const Center(child: CircularProgressIndicator()),
+        ],
+      ),
     );
   }
 }

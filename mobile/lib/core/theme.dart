@@ -9,13 +9,10 @@ class AppTheme {
           seedColor: primarySeed,
           brightness: Brightness.light,
         ),
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           elevation: 1,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        ),
-        chipTheme: const ChipThemeData(
-          visualDensity: VisualDensity.compact,
         ),
       );
 
@@ -25,13 +22,10 @@ class AppTheme {
           seedColor: primarySeed,
           brightness: Brightness.dark,
         ),
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           elevation: 1,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        ),
-        chipTheme: const ChipThemeData(
-          visualDensity: VisualDensity.compact,
         ),
       );
 }
