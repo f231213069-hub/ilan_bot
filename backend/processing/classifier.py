@@ -20,23 +20,19 @@ DIRECT_CE_PATTERNS = [
     r"çözümleyici",
 ]
 
-# Bilgisayar Mühendislerini de kapsayan Ortak Havuz sinyalleri
+# Bilgisayar Mühendislerini de kapsayan GERÇEK Ortak Havuz sinyalleri
+# (Not: Uzman Yrd., Müfettiş Yrd., Kontrolör, Kaymakam tek başına ortak havuz DEĞİLDİR;
+#  çoğu yalnızca İİBF/Hukuk/SBF mezunlarını alır.)
 SHARED_POOL_PATTERNS = [
     r"\b4001\b",
-    r"mühendislik\s+fakülte",
-    r"mühendislik\s+bölümlerinden",
     r"herhangi\s+bir\s+lisans\s+program",
-    r"en\s+az\s+dört\s+yıllık\s+lisans",
-    r"en\s+az\s+4\s+yıllık\s+lisans",
-    r"uzman\s+yardımcı",
-    r"müfettiş\s+yardımcı",
-    r"denetçi\s+yardımcı",
-    r"kontrolör\s+yardımcı",
-    r"kaymakam\s+aday",
+    r"tüm\s+lisans\s+(?:bölüm|program)",
+    r"mühendislik\s+fakültelerinin\s+(?:herhangi|tüm|ilgili)",
+    r"mühendislik\s+fakültesi\s+mezun",
+    r"mühendislik\s+bölümlerinden\s+mezun",
 ]
 
-# Ortak havuzda olup Bilgisayar Mühendisliğini DIŞLAYAN tipik ifadeler
-# (Sadece İİBF / Hukuk / SBF / Sağlık / Öğretmenlik alanları)
+# Sadece başka bölümlere (İİBF/Hukuk/Sağlık/Öğretmenlik/İnşaat vb.) özel ilan sinyalleri
 EXCLUSION_ONLY_PATTERNS = [
     r"sadece\s+hukuk\s+fakültesi",
     r"yalnızca\s+hukuk",
@@ -45,6 +41,8 @@ EXCLUSION_ONLY_PATTERNS = [
     r"eczacılık\s+fakültesi",
     r"diş\s+hekimliği",
     r"veteriner\s+fakültesi",
+    r"stajyer\s+hazine\s+kontrolör",
+    r"kaymakam\s+aday",
 ]
 
 # Deneyim şartı sinyalleri (SBP veya 2+ yıl mesleki tecrübe)
