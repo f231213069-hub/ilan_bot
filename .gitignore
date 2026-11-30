@@ -1,0 +1,17 @@
+# Python
+backend/.env
+backend/__pycache__/
+backend/**/__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Flutter
+mobile/.dart_tool/
+mobile/.packages
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/.gradle/
+mobile/android/local.properties
