@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 @register_scraper
 class MemurlarNetScraper(BaseScraper):
-    """Memurlar.net Kamu Personeli İlanları (ilan.memurlar.net) - Çapraz doğrulama ve hızlı yakalama."""
+    """Memurlar.net Kamu Personeli İlanları (ilan.memurlar.net)."""
 
     source_name = "memurlar_net"
     base_url = "https://ilan.memurlar.net"
@@ -22,24 +22,30 @@ class MemurlarNetScraper(BaseScraper):
         results: list[RawIlan] = []
         seen_urls: set[str] = set()
 
-        for page in range(1, settings.max_pages_per_source + 1):
-            url = f"{self.base_url}/kategori/kamu-personeli/?page={page}"
+        list_urls = [
+            f"{self.base_url}/",
+            f"{self.base_url}/?page=2",
+            f"{self.base_url}/?page=3",
+        ][: settings.max_pages_per_source]
+
+        for url in list_urls:
             try:
                 soup = self.fetch_soup(url)
             except Exception as exc:
-                logger.error("[memurlar_net] Sayfa %d alınamadı: %s", page, exc)
-                break
+                logger.error("[memurlar_net] Sayfa alınamadı (%s): %s", url, exc)
+                continue
 
             cards = soup.select("a[href*='/ilan/']")
-            if not cards:
-                break
-
             for a_tag in cards:
                 href = a_tag.get("href")
                 if not href:
                     continue
-                full_url = urljoin(self.base_url, href)
-                if full_url in seen_urls:
+                if href.startswith("//"):
+                    full_url = f"https:{href}"
+                else:
+                    full_url = urljoin(self.base_url, href)
+
+                if full_url in seen_urls or not full_url.endswith(".html"):
                     continue
                 seen_urls.add(full_url)
 
@@ -67,7 +73,6 @@ class MemurlarNetScraper(BaseScraper):
         article = soup.select_one("article, .Detail, .ilan-detay, main") or soup.body
         raw_text = article.get_text("\n", strip=True) if article else ""
 
-        # Yayın ve son başvuru tarihlerini metinden çıkar
         pub_date = date.today()
         deadline = None
         for line in raw_text.splitlines():
@@ -80,14 +85,14 @@ class MemurlarNetScraper(BaseScraper):
         pdf_url = None
         pdf_link = soup.select_one("a[href$='.pdf'], a[href*='.pdf?']")
         if pdf_link and pdf_link.get("href"):
-            pdf_url = urljoin(self.base_url, pdf_link["href"])
+            href = pdf_link["href"]
+            pdf_url = f"https:{href}" if href.startswith("//") else urljoin(self.base_url, href)
 
-        institution = title.split(" ")[0:4]
-        institution_str = " ".join(institution)
+        institution = " ".join(title.split()[:4])
 
         return RawIlan(
             title=title[:300],
-            institution=institution_str[:200],
+            institution=institution[:200],
             source=self.source_name,
             source_url=url,
             pdf_url=pdf_url,
