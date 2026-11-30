@@ -30,6 +30,9 @@ jobs:
           channel: "stable"
           cache: true
 
+      - name: Generate missing Android Gradle files
+        run: flutter create . --platforms=android --org com.kpssbot --project-name kpss_ilan_takip
+
       - name: Install dependencies
         run: flutter pub get
 
