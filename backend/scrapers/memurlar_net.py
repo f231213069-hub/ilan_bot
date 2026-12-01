@@ -25,9 +25,14 @@ class MemurlarNetScraper(BaseScraper):
 
         list_urls = [
             f"{self.base_url}/",
-            f"{self.base_url}/?page=2",
-            f"{self.base_url}/?page=3",
-        ][: settings.max_pages_per_source]
+            f"{self.base_url}/kategori/mahalli-ilanlari/?Expire=false",       # Tüm belediyeler & mahalli idareler
+            f"{self.base_url}/kategori/4b-ilanlari/?Expire=false",            # 4/B & SBP
+            f"{self.base_url}/kategori/kpss-a-ilanlari/?Expire=false",        # KPSS-A Uzman/Müfettiş Yrd.
+            f"{self.base_url}/kategori/kpss-b-ilanlari/?Expire=false",        # KPSS-B Mühendis/4001/Memur
+            f"{self.base_url}/kategori/daimi-isci-ilanlari/?Expire=false",    # KİT & Belediye Daimi İşçi
+            f"{self.base_url}/kategori/lakinma-ajansi/?Expire=false",         # Kalkınma Ajansları
+            f"{self.base_url}/kategori/akademik-ilanlar-devlet/?Expire=false", # Devlet Üni. Akademik
+        ]
 
         for url in list_urls:
             try:
