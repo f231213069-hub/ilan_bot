@@ -2,8 +2,9 @@ name: KPSS Kamu İlan Scraper
 
 on:
   schedule:
-    # Günde 3 kez (TR saati ile 09:00, 14:00, 20:00 -> UTC 06:00, 11:00, 17:00)
-    - cron: "0 6,11,17 * * *"
+    # Günde 4 kez (TR saati ile 09:23, 13:23, 17:23, 21:23 -> UTC 06:23, 10:23, 14:23, 18:23)
+    # Not: Tam :00 dakikaları GitHub'da çok yoğun olduğu için :23 seçildi.
+    - cron: "23 6,10,14,18 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
