@@ -31,6 +31,8 @@ class MemurlarNetScraper(BaseScraper):
             f"{self.base_url}/kategori/kpss-b-ilanlari/?Expire=false",        # KPSS-B Mühendis/4001/Memur
             f"{self.base_url}/kategori/daimi-isci-ilanlari/?Expire=false",    # KİT & Belediye Daimi İşçi
             f"{self.base_url}/kategori/lakinma-ajansi/?Expire=false",         # Kalkınma Ajansları
+            f"{self.base_url}/kategori/sydv-ilanlari/?Expire=false",          # SYDV (4001 alımları)
+            f"{self.base_url}/kategori/genel-ilanlar/?Expire=false",          # Bankalar & Özel Statülü Kurumlar
             f"{self.base_url}/kategori/akademik-ilanlar-devlet/?Expire=false", # Devlet Üni. Akademik
         ]
 

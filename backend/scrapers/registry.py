@@ -16,6 +16,7 @@ def get_scrapers(only: list[str] | None = None) -> list[BaseScraper]:
     # Eklentilerin import edilerek kayıt olmasını sağla
     import scrapers.belediyeler  # noqa: F401
     import scrapers.iskur_kurum_disi  # noqa: F401
+    import scrapers.kamu_bankalari  # noqa: F401
     import scrapers.kamuilan_sbb  # noqa: F401
     import scrapers.kariyer_kapisi  # noqa: F401
     import scrapers.memurlar_net  # noqa: F401
