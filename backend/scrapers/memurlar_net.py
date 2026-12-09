@@ -4,7 +4,7 @@ from urllib.parse import urljoin
 
 from config import settings
 from models import RawIlan
-from processing.classifier import clean_institution_name, extract_official_links
+from processing.classifier import clean_institution_name, extract_official_links, is_non_civil_service_ilan
 from processing.dedup import parse_turkish_date
 from scrapers.base import BaseScraper
 from scrapers.registry import register_scraper
@@ -25,15 +25,18 @@ class MemurlarNetScraper(BaseScraper):
 
         list_urls = [
             f"{self.base_url}/",
-            f"{self.base_url}/kategori/mahalli-ilanlari/?Expire=false",       # Tüm belediyeler & mahalli idareler
-            f"{self.base_url}/kategori/4b-ilanlari/?Expire=false",            # 4/B & SBP
-            f"{self.base_url}/kategori/kpss-a-ilanlari/?Expire=false",        # KPSS-A Uzman/Müfettiş Yrd.
-            f"{self.base_url}/kategori/kpss-b-ilanlari/?Expire=false",        # KPSS-B Mühendis/4001/Memur
-            f"{self.base_url}/kategori/daimi-isci-ilanlari/?Expire=false",    # KİT & Belediye Daimi İşçi
-            f"{self.base_url}/kategori/lakinma-ajansi/?Expire=false",         # Kalkınma Ajansları
-            f"{self.base_url}/kategori/sydv-ilanlari/?Expire=false",          # SYDV (4001 alımları)
-            f"{self.base_url}/kategori/genel-ilanlar/?Expire=false",          # Bankalar & Özel Statülü Kurumlar
-            f"{self.base_url}/kategori/akademik-ilanlar-devlet/?Expire=false", # Devlet Üni. Akademik
+            f"{self.base_url}/kategori/mahalli-ilanlari/?Expire=false",           # Tüm belediyeler (Sayfa 1)
+            f"{self.base_url}/kategori/mahalli-ilanlari/?Expire=false&page=2",    # Tüm belediyeler (Sayfa 2)
+            f"{self.base_url}/kategori/4b-ilanlari/?Expire=false",                # 4/B & SBP (Sayfa 1)
+            f"{self.base_url}/kategori/4b-ilanlari/?Expire=false&page=2",         # 4/B & SBP (Sayfa 2)
+            f"{self.base_url}/kategori/kpss-a-ilanlari/?Expire=false",            # KPSS-A Uzman/Müfettiş Yrd.
+            f"{self.base_url}/kategori/kpss-b-ilanlari/?Expire=false",            # KPSS-B Mühendis/4001/Memur
+            f"{self.base_url}/kategori/daimi-isci-ilanlari/?Expire=false",        # KİT & Belediye Daimi İşçi (Sayfa 1)
+            f"{self.base_url}/kategori/daimi-isci-ilanlari/?Expire=false&page=2", # KİT & Belediye Daimi İşçi (Sayfa 2)
+            f"{self.base_url}/kategori/lakinma-ajansi/?Expire=false",             # Kalkınma Ajansları
+            f"{self.base_url}/kategori/sydv-ilanlari/?Expire=false",              # SYDV (4001 alımları)
+            f"{self.base_url}/kategori/genel-ilanlar/?Expire=false",              # Bankalar & Özel Statülü Kurumlar
+            f"{self.base_url}/kategori/akademik-ilanlar-devlet/?Expire=false",    # Devlet Üni. Akademik
         ]
 
         for url in list_urls:
@@ -54,7 +57,7 @@ class MemurlarNetScraper(BaseScraper):
                 seen_urls.add(full_url)
 
                 title_text = a_tag.get_text(" ", strip=True)
-                if len(title_text) < 8:
+                if len(title_text) < 8 or is_non_civil_service_ilan(self.source_name, title_text):
                     continue
 
                 detail = self._scrape_detail(full_url, title_text)
