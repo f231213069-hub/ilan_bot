@@ -44,12 +44,13 @@ class ProcessedIlan(BaseModel):
     raw_text: str = ""
 
     def to_db_dict(self) -> dict[str, Any]:
+        clean = lambda s: s.replace("\x00", "") if isinstance(s, str) else s
         return {
-            "title": self.title,
-            "institution": self.institution,
+            "title": clean(self.title),
+            "institution": clean(self.institution),
             "source": self.source,
-            "source_url": self.source_url,
-            "pdf_url": self.pdf_url,
+            "source_url": clean(self.source_url),
+            "pdf_url": clean(self.pdf_url) if self.pdf_url else None,
             "content_hash": self.content_hash,
             "publish_date": self.publish_date.isoformat(),
             "deadline": self.deadline.isoformat() if self.deadline else None,
@@ -64,5 +65,5 @@ class ProcessedIlan(BaseModel):
             "yds_requirement": self.yds_requirement,
             "quota": self.quota,
             "summary_json": self.summary_json,
-            "raw_text": self.raw_text[:50000] if self.raw_text else "",
+            "raw_text": clean(self.raw_text[:50000]) if self.raw_text else "",
         }

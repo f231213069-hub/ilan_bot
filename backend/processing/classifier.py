@@ -3,7 +3,37 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from models import RawIlan
-from processing.dedup import tr_lower
+from processing.dedup import TR_ASCII_MAP, tr_lower
+
+NON_CIVIL_SERVICE_SOURCES = {
+    "iskur_kurum_disi", "belediyeler", "kamu_bankalari", "tubitak_savunma", "yok_akademik",
+}
+WORKER_TITLE = re.compile(r"\bisci(?:si|ler(?:i)?|lik|nin|ye|yi|den|leri[nm]e)?\b|\b4\s*/\s*d\b")
+OTHER_EMPLOYMENT_TITLE = re.compile(
+    r"\b(?:ogretim\s+(?:uyesi|elemani|gorevlisi)|arastirma\s+gorevlisi|"
+    r"uzman\s+erbas|sozlesmeli\s+er)\b"
+)
+WORKER_RECRUITMENT = re.compile(
+    r"\bisci(?:si)?\s+(?:statusunde\s+(?:\d+\s+)?(?:personel\s+)?)?"
+    r"(?:alim(?:i|ina|inda|inin)?|alinacak(?:tir)?|alacaktir)\b"
+)
+LABOR_CONTRACT_RECRUITMENT = re.compile(
+    r"\b4857\s+sayili\s+(?:is\s+)?kanun(?:u['’]?na|a)\s+(?:gore|tabi)\b\s*\)?\s*"
+    r"(?:belirsiz\s+sureli\s+)?(?:is\s+(?:sozlesmesi|akdi)\s+yapil|personel\s+istihdam\s+edil)"
+)
+
+
+def is_non_civil_service_ilan(source: str, title: str, raw_text: str = "") -> bool:
+    if source in NON_CIVIL_SERVICE_SOURCES or title.strip() == "404":
+        return True
+
+    normalized_title = tr_lower(title).translate(TR_ASCII_MAP)
+    if WORKER_TITLE.search(normalized_title) or OTHER_EMPLOYMENT_TITLE.search(normalized_title):
+        return True
+
+    # Kurumun işçi kadrolarından söz etmesi tek başına işçi alımı anlamına gelmez.
+    normalized_text = tr_lower(raw_text).translate(TR_ASCII_MAP)
+    return bool(WORKER_RECRUITMENT.search(normalized_text) or LABOR_CONTRACT_RECRUITMENT.search(normalized_text))
 
 # SADECE Lisans Bilgisayar Mühendisliği (4531), Yazılım Mühendisliği (4533) ve SBP
 # (Önlisans Bilgisayar Programcılığı / Teknolojisi / Operatörlüğü kesinlikle eşleşmez!)
@@ -203,7 +233,18 @@ def classify_ilan(raw: RawIlan) -> ClassificationResult:
     direct_ce = _any_match(DIRECT_CE_PATTERNS, combined)
     shared_pool_4001 = _any_match(SHARED_POOL_PATTERNS, combined)
 
-    if direct_ce:
+    # Akademik (Öğretim Görevlisi / Araştırma Görevlisi / ALES-YL) ilanlarını PC Müh. kamu alımı sekmesine alma
+    is_akademik_ilan = bool(
+        re.search(
+            r"öğretim\s+görevlisi|araştırma\s+görevlisi|öğretim\s+üyesi|öğretim\s+elemanı|doktor\s+öğretim|profesör|doçent",
+            combined,
+        )
+    ) or raw.source == "yok_akademik"
+
+    if is_akademik_ilan:
+        is_ce_eligible = False
+        is_shared_pool = False
+    elif direct_ce:
         is_ce_eligible = True
         is_shared_pool = False
     elif shared_pool_4001:

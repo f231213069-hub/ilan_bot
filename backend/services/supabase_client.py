@@ -106,9 +106,21 @@ class SupabaseRepository:
                 existing_hashes.add(item.content_hash)
 
         inserted: list[dict[str, Any]] = []
-        if new_rows:
-            resp = self.client.table("ilanlar").insert(new_rows).execute()
-            inserted = resp.data or []
+        for row in new_rows:
+            try:
+                resp = (
+                    self.client.table("ilanlar")
+                    .upsert(row, on_conflict="source_url")
+                    .execute()
+                )
+                if resp.data:
+                    inserted.extend(resp.data)
+            except Exception as exc:
+                logger.warning(
+                    "İlan eklenemedi/atlandı (%s): %s",
+                    row.get("source_url"),
+                    exc,
+                )
 
         return inserted, updated_count
 
