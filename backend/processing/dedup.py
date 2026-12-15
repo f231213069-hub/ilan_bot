@@ -104,3 +104,165 @@ def parse_turkish_date(text: str | None) -> date | None:
                 pass
 
     return None
+
+
+_INST_ALIASES = {
+    "sgk": "sosyal guvenlik kurumu",
+    "tika": "turk isbirligi ve koordinasyon ajansi",
+    "ssb": "savunma sanayii",
+    "tcmb": "turkiye cumhuriyet merkez bankasi",
+    "suen": "turkiye su enstitusu",
+    "dika": "dicle kalkinma ajansi",
+    "kuzka": "kuzey anadolu kalkinma ajansi",
+    "bddk": "bankacilik duzenleme ve denetleme kurumu",
+    "tmsf": "tasarruf mevduati sigorta fonu",
+    "myk": "mesleki yeterlilik kurumu",
+    "yok": "yuksekogretim kurulu",
+}
+
+_INST_STRIP_SUFFIXES = (
+    "baskanligindan",
+    "baskanligi",
+    "genel mudurlugunden",
+    "genel mudurlugu",
+    "rektorlugunden",
+    "rektorlugu",
+    "mudurlugu",
+    "komutanligi",
+    "idaresi",
+)
+
+SOURCE_PRIORITY = {
+    "resmigazete": 100,
+    "kamuilan_sbb": 95,
+    "kariyer_kapisi": 90,
+    "osym": 90,
+    "kamu_bankalari": 80,
+    "tubitak_savunma": 80,
+    "iskur_kurum_disi": 75,
+    "belediyeler": 75,
+    "yok_akademik": 70,
+    "memurlar_net": 50,
+}
+
+
+def canonical_institution(institution: str) -> str:
+    """Farklı kaynaklardaki kurum adlarını ortak bir anahtara indirger."""
+    cleaned = re.sub(r"\([^)]*\)", " ", institution or "")
+    norm = normalize_for_hash(cleaned)
+    norm = re.sub(r"^t c\s+", "", norm)
+    norm = re.sub(r"\bbelediye baskanligi\b", "belediyesi", norm)
+    if norm in _INST_ALIASES:
+        norm = _INST_ALIASES[norm]
+    for suffix in _INST_STRIP_SUFFIXES:
+        if norm.endswith(" " + suffix):
+            norm = norm[: -(len(suffix) + 1)].strip()
+    return norm
+
+
+def _institutions_match(inst_a: str, inst_b: str) -> bool:
+    ca = canonical_institution(inst_a)
+    cb = canonical_institution(inst_b)
+    if not ca or not cb:
+        return False
+    if ca == cb:
+        return True
+    shorter, longer = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+    return len(shorter) >= 8 and longer.startswith(shorter)
+
+
+def _to_date(val: date | str | None) -> date | None:
+    if val is None:
+        return None
+    if isinstance(val, date):
+        return val
+    try:
+        return date.fromisoformat(str(val)[:10])
+    except ValueError:
+        return parse_turkish_date(str(val))
+
+
+def _title_tokens(text: str) -> set[str]:
+    stop = {
+        "alacak", "alicak", "alimi", "alim", "ilani", "ilan", "personel", "sozlesmeli",
+        "adet", "kisi", "baskanligi", "bakanligi", "genel", "mudurlugu", "ve", "ile",
+        "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos",
+        "eylul", "ekim", "kasim", "aralik",
+    }
+    return {t for t in normalize_for_hash(text).split() if len(t) >= 3 and t not in stop}
+
+
+def are_duplicate_ilanlar(a: dict, b: dict) -> bool:
+    """İki ilan kaydının aynı ilana ait mükerrer kayıt olup olmadığını belirler."""
+    if a.get("source_url") and a.get("source_url") == b.get("source_url"):
+        return True
+    if a.get("content_hash") and a.get("content_hash") == b.get("content_hash"):
+        return True
+
+    if not _institutions_match(a.get("institution", ""), b.get("institution", "")):
+        return False
+
+    dl_a = _to_date(a.get("deadline"))
+    dl_b = _to_date(b.get("deadline"))
+    pub_a = _to_date(a.get("publish_date"))
+    pub_b = _to_date(b.get("publish_date"))
+
+    if dl_a and dl_b:
+        if abs((dl_a - dl_b).days) > 4:
+            return False
+    elif pub_a and pub_b:
+        if abs((pub_a - pub_b).days) > 25:
+            return False
+
+    same_source = a.get("source") == b.get("source")
+    tok_a = _title_tokens(a.get("title", ""))
+    tok_b = _title_tokens(b.get("title", ""))
+    union = tok_a | tok_b
+    jaccard = (len(tok_a & tok_b) / len(union)) if union else 0.0
+
+    if same_source:
+        return jaccard >= 0.60
+
+    # Farklı kaynaklar (ör. kamuilan_sbb vs memurlar_net vs resmigazete vs kariyer_kapisi)
+    if jaccard >= 0.35:
+        return True
+
+    # Aynı kurum + aynı son başvuru penceresi + aynı kontenjan
+    qa, qb = a.get("quota"), b.get("quota")
+    if qa and qb and qa == qb:
+        return True
+
+    # SBP (bilişim personeli) ile genel 4/B personel alımını karıştırma
+    cat_a = a.get("category_tag") or ""
+    cat_b = b.get("category_tag") or ""
+    if (cat_a == "SBP") != (cat_b == "SBP"):
+        # İkisi de aynı deadline'a sahip değilse veya farklı kontenjanlıysa farklı ilandır
+        if qa and qb and qa != qb:
+            return False
+        if dl_a and dl_b and dl_a != dl_b:
+            return False
+
+    # Aynı kurum + aynı kesin son başvuru tarihi + ikisi de aynı CE sınıfındaysa (farklı kaynak)
+    if dl_a and dl_b and dl_a == dl_b and a.get("is_ce_eligible") == b.get("is_ce_eligible"):
+        return True
+
+    # Aynı kurum + aynı son başvuru penceresi + ortak rol sinyali
+    ta = normalize_for_hash(f"{a.get('title', '')} {(a.get('raw_text') or '')[:400]}")
+    tb = normalize_for_hash(f"{b.get('title', '')} {(b.get('raw_text') or '')[:400]}")
+    role_groups = (
+        ("bilisim", "sbp"),
+        ("uzman yardimci",),
+        ("mufettis yardimci",),
+        ("proje bazli",),
+        ("alan uzmani",),
+        ("uzman personel",),
+        ("veri hazirlama", "vkhi"),
+        ("4 b", "sozlesmeli"),
+        ("muhendis",),
+        ("ogretim", "arastirma gorevlisi"),
+    )
+    for grp in role_groups:
+        if any(k in ta for k in grp) and any(k in tb for k in grp):
+            return True
+
+    return False

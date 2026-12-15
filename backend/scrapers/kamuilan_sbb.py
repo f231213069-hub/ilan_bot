@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import date
 from urllib.parse import urljoin
 
@@ -56,11 +57,21 @@ class KamuIlanSBBScraper(BaseScraper):
             title = f"{institution} - {role_text}" if institution and institution not in role_text else role_text
             clean_inst = institution or clean_institution_name(title)
 
-            # Tarih aralığı örn: "30 Kasım - 15 Aralık" -> yıl ekle
+            # Tarih aralığı örn: "30 Kasım - 15 Aralık" veya başlık içinde "( 14 Aralık - 29 Aralık)"
             deadline = None
-            if "-" in date_range:
-                end_part = date_range.split("-")[-1].strip()
-                deadline = parse_turkish_date(f"{end_part} {date.today().year}")
+            range_src = date_range
+            if "-" not in range_src:
+                m_range = re.search(r"\(([^)]+-\s*[^)]+)\)", title)
+                if m_range:
+                    range_src = m_range.group(1)
+            if "-" in range_src:
+                end_part = range_src.split("-")[-1].strip()
+                today = date.today()
+                parsed_dl = parse_turkish_date(f"{end_part} {today.year}")
+                if parsed_dl:
+                    if (today - parsed_dl).days > 180:
+                        parsed_dl = parsed_dl.replace(year=parsed_dl.year + 1)
+                    deadline = parsed_dl
 
             raw_text = self._fetch_detail_or_pdf(full_url, title, date_range)
             results.append(

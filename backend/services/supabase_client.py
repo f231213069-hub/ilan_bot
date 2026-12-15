@@ -6,6 +6,7 @@ from supabase import Client, create_client
 
 from config import settings
 from models import ProcessedIlan
+from processing.dedup import SOURCE_PRIORITY, are_duplicate_ilanlar
 
 logger = logging.getLogger(__name__)
 
@@ -54,40 +55,55 @@ class SupabaseRepository:
             .execute()
         )
 
-    def get_existing_keys(self) -> tuple[set[str], set[str]]:
-        """Mevcut source_url ve content_hash değerlerini çeker (mükerrer kontrolü için)."""
-        resp = self.client.table("ilanlar").select("source_url,content_hash").execute()
-        urls: set[str] = set()
-        hashes: set[str] = set()
-        for row in resp.data or []:
-            if row.get("source_url"):
-                urls.add(row["source_url"])
-            if row.get("content_hash"):
-                hashes.add(row["content_hash"])
-        return urls, hashes
+    def get_existing_rows(self) -> list[dict[str, Any]]:
+        """Mevcut ilanların mükerrer kontrolü için hafif alanlarını çeker."""
+        resp = (
+            self.client.table("ilanlar")
+            .select(
+                "id,source,source_url,content_hash,institution,title,deadline,"
+                "publish_date,quota,category_tag,is_ce_eligible"
+            )
+            .execute()
+        )
+        return resp.data or []
 
     def upsert_ilanlar(self, items: list[ProcessedIlan]) -> tuple[list[dict[str, Any]], int]:
-        """Yeni ilanları ekler, mevcutları günceller. Yeni eklenen PC Müh. ilanlarını döndürür."""
+        """Yeni ilanları ekler, mevcutları günceller, çapraz kaynak mükerrerlerini birleştirir."""
         if not items:
             return [], 0
 
-        existing_urls, existing_hashes = self.get_existing_keys()
+        existing_rows = self.get_existing_rows()
+        by_url = {r["source_url"]: r for r in existing_rows if r.get("source_url")}
+        by_hash = {r["content_hash"]: r for r in existing_rows if r.get("content_hash")}
+
         new_rows: list[dict[str, Any]] = []
         updated_count = 0
 
         for item in items:
             row = item.to_db_dict()
-            if item.source_url in existing_urls or item.content_hash in existing_hashes:
-                # Mevcut ilanın kurum, resmi link, aktiflik, sınıflandırma ve özet bilgilerini güncelle
-                (
-                    self.client.table("ilanlar")
-                    .update(
+            matched = by_url.get(item.source_url) or by_hash.get(item.content_hash)
+            if matched is None:
+                for ex in existing_rows:
+                    if are_duplicate_ilanlar(row, ex):
+                        matched = ex
+                        break
+
+            if matched is not None:
+                # Mevcut kaydı güncelle (resmi kaynak önceliğini ve dolu alanları koru)
+                update_payload: dict[str, Any] = {
+                    "is_active": row["is_active"],
+                }
+                same_url = matched.get("source_url") == item.source_url
+                incoming_better = (
+                    SOURCE_PRIORITY.get(item.source, 0)
+                    >= SOURCE_PRIORITY.get(matched.get("source", ""), 0)
+                )
+                if same_url or incoming_better:
+                    update_payload.update(
                         {
                             "institution": row["institution"],
                             "pdf_url": row["pdf_url"],
-                            "deadline": row["deadline"],
-                            "is_active": row["is_active"],
-                            "is_ce_eligible": row["is_ce_eligible"],
+                            "is_ce_eligible": row["is_ce_eligible"] or bool(matched.get("is_ce_eligible")),
                             "is_shared_pool": row["is_shared_pool"],
                             "requires_experience": row["requires_experience"],
                             "category_tag": row["category_tag"],
@@ -96,14 +112,31 @@ class SupabaseRepository:
                             "raw_text": row["raw_text"],
                         }
                     )
-                    .eq("source_url", item.source_url)
-                    .execute()
-                )
-                updated_count += 1
+                    if row["deadline"] or not matched.get("deadline"):
+                        update_payload["deadline"] = row["deadline"]
+                else:
+                    # Daha düşük öncelikli kaynak: sadece eksik deadline veya CE=True bilgisini zenginleştir
+                    if row["is_ce_eligible"] and not matched.get("is_ce_eligible"):
+                        update_payload["is_ce_eligible"] = True
+                        update_payload["is_shared_pool"] = row["is_shared_pool"]
+                        update_payload["category_tag"] = row["category_tag"]
+                        update_payload["tags"] = row["tags"]
+                    if row["deadline"] and not matched.get("deadline"):
+                        update_payload["deadline"] = row["deadline"]
+
+                if matched.get("id"):
+                    (
+                        self.client.table("ilanlar")
+                        .update(update_payload)
+                        .eq("id", matched["id"])
+                        .execute()
+                    )
+                    updated_count += 1
             else:
                 new_rows.append(row)
-                existing_urls.add(item.source_url)
-                existing_hashes.add(item.content_hash)
+                by_url[item.source_url] = row
+                by_hash[item.content_hash] = row
+                existing_rows.append(row)
 
         inserted: list[dict[str, Any]] = []
         for row in new_rows:

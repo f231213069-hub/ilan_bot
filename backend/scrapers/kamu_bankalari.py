@@ -15,6 +15,12 @@ BANK_KEYWORDS = (
 )
 
 
+BANK_NAV_BLACKLIST = (
+    "ziraat'te kariyer", "mülakat planı", "mülakat sorgulama", "işe alım duyuruları",
+    "insan kaynakları", "kariyer fırsatları", "404",
+)
+
+
 @register_scraper
 class KamuBankalariScraper(BaseScraper):
     """Kamu Bankaları İK Duyuruları (Ziraat, Halkbank, VakıfBank, TCMB)."""
@@ -41,11 +47,22 @@ class KamuBankalariScraper(BaseScraper):
             for a_tag in soup.select("a[href]"):
                 text = a_tag.get_text(" ", strip=True)
                 low = tr_lower(text)
-                if len(text) < 10 or not any(k in low for k in BANK_KEYWORDS):
+                href = a_tag["href"].strip()
+                if (
+                    len(text) < 12
+                    or href.startswith("#")
+                    or "javascript:" in href.lower()
+                    or any(b in low for b in BANK_NAV_BLACKLIST)
+                    or not any(k in low for k in BANK_KEYWORDS)
+                ):
                     continue
 
-                full_url = urljoin(base_url, a_tag["href"])
-                if full_url in seen_urls or full_url.rstrip("/") == base_url.rstrip("/"):
+                full_url = urljoin(base_url, href)
+                if (
+                    full_url in seen_urls
+                    or "#" in full_url
+                    or full_url.rstrip("/") == base_url.rstrip("/")
+                ):
                     continue
                 seen_urls.add(full_url)
 

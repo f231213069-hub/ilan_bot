@@ -21,10 +21,18 @@ class OsymScraper(BaseScraper):
         results: list[RawIlan] = []
         seen_urls: set[str] = set()
 
-        try:
-            soup = self.fetch_soup(f"{self.base_url}/TR,1/duyurular.html")
-        except Exception as exc:
-            logger.error("[osym] Duyurular sayfası alınamadı: %s", exc)
+        soup = None
+        for candidate in (
+            f"{self.base_url}/TR,8797/duyurular.html",
+            f"{self.base_url}/",
+        ):
+            try:
+                soup = self.fetch_soup(candidate)
+                break
+            except Exception as exc:
+                logger.warning("[osym] %s alınamadı: %s", candidate, exc)
+
+        if soup is None:
             return results
 
         for a_tag in soup.select("a[href]"):

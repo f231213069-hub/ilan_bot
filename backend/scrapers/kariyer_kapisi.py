@@ -16,17 +16,30 @@ class KariyerKapisiScraper(BaseScraper):
     """CBİKO Kariyer Kapısı Kamu İşe Alım Portalı (isealimkariyerkapisi.cbiko.gov.tr)."""
 
     source_name = "kariyer_kapisi"
-    base_url = "https://isealimkariyerkapisi.cbiko.gov.tr"
+    base_url = "https://kariyerkapisi.gov.tr"
+    candidate_urls = (
+        "https://kariyerkapisi.gov.tr/",
+        "https://isealimkariyerkapisi.cbiko.gov.tr/",
+    )
 
     def scrape(self, min_publish_date: date) -> list[RawIlan]:
         results: list[RawIlan] = []
         seen_urls: set[str] = set()
 
-        try:
-            soup = self.fetch_soup(f"{self.base_url}/")
-        except Exception as exc:
-            logger.error("[kariyer_kapisi] Ana sayfa alınamadı: %s", exc)
+        soup = None
+        active_base = self.base_url
+        for candidate in self.candidate_urls:
+            try:
+                soup = self.fetch_soup(candidate)
+                active_base = candidate.rstrip("/")
+                break
+            except Exception as exc:
+                logger.warning("[kariyer_kapisi] %s alınamadı: %s", candidate, exc)
+
+        if soup is None:
             return results
+
+        self.base_url = active_base
 
         links = soup.select("a[href*='IlanDetay'], a[href*='ilan-detay'], .ilan-card a, .card a")
         for a_tag in links[: settings.max_pages_per_source * 25]:

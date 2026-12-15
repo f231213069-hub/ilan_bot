@@ -6,7 +6,7 @@ from typing import Any
 from config import settings
 from models import ProcessedIlan, RawIlan
 from processing.classifier import classify_ilan, compute_is_active
-from processing.dedup import compute_content_hash
+from processing.dedup import SOURCE_PRIORITY, are_duplicate_ilanlar, compute_content_hash
 from processing.pdf_extractor import extract_text_from_pdf_url
 from processing.summarizer import summarize_ilan
 from scrapers.registry import get_scrapers
@@ -20,7 +20,10 @@ logging.basicConfig(
 logger = logging.getLogger("kpss_bot")
 
 
-def process_raw_ilan(raw: RawIlan) -> ProcessedIlan:
+def process_raw_ilan(raw: RawIlan) -> ProcessedIlan | None:
+    if not raw.title or len(raw.title.strip()) < 4 or raw.title.strip() == "404":
+        return None
+
     # Ham metin çok kısaysa ve PDF linki varsa PDF'ten metin çıkar
     if len(raw.raw_text.strip()) < 200 and raw.pdf_url:
         pdf_text = extract_text_from_pdf_url(raw.pdf_url)
@@ -56,6 +59,41 @@ def process_raw_ilan(raw: RawIlan) -> ProcessedIlan:
     )
 
 
+def _deduplicate_batch(items: list[ProcessedIlan]) -> list[ProcessedIlan]:
+    """Aynı çalıştırmada farklı kaynaklardan gelen mükerrer ilanları resmi kaynak önceliğiyle birleştirir."""
+    ordered = sorted(
+        items,
+        key=lambda x: (
+            1 if x.is_ce_eligible else 0,
+            SOURCE_PRIORITY.get(x.source, 0),
+            1 if x.deadline else 0,
+            len(x.raw_text or ""),
+        ),
+        reverse=True,
+    )
+    unique: list[ProcessedIlan] = []
+    unique_dicts: list[dict[str, Any]] = []
+    for item in ordered:
+        d = item.to_db_dict()
+        dup_idx = next((i for i, u in enumerate(unique_dicts) if are_duplicate_ilanlar(d, u)), None)
+        if dup_idx is None:
+            unique.append(item)
+            unique_dicts.append(d)
+        else:
+            keeper = unique[dup_idx]
+            if item.deadline and not keeper.deadline:
+                keeper.deadline = item.deadline
+                keeper.is_active = compute_is_active(item.deadline)
+                unique_dicts[dup_idx]["deadline"] = item.deadline.isoformat()
+            if item.is_ce_eligible and not keeper.is_ce_eligible:
+                keeper.is_ce_eligible = True
+                keeper.is_shared_pool = item.is_shared_pool
+                keeper.category_tag = item.category_tag
+                keeper.tags = item.tags
+                unique_dicts[dup_idx]["is_ce_eligible"] = True
+    return unique
+
+
 def run_pipeline(only_sources: list[str] | None = None, dry_run: bool = False) -> None:
     scrapers = get_scrapers(only=only_sources)
     source_names = [s.source_name for s in scrapers]
@@ -78,7 +116,7 @@ def run_pipeline(only_sources: list[str] | None = None, dry_run: bool = False) -
                 if raw.publish_date < settings.min_publish_date:
                     continue
                 processed = process_raw_ilan(raw)
-                if processed.content_hash in seen_hashes:
+                if processed is None or processed.content_hash in seen_hashes:
                     continue
                 seen_hashes.add(processed.content_hash)
                 all_processed.append(processed)
@@ -88,6 +126,7 @@ def run_pipeline(only_sources: list[str] | None = None, dry_run: bool = False) -
         finally:
             scraper.close()
 
+    all_processed = _deduplicate_batch(all_processed)
     logger.info("Toplam %d benzersiz ilan işlendi.", len(all_processed))
 
     if dry_run:

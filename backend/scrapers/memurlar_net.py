@@ -57,7 +57,7 @@ class MemurlarNetScraper(BaseScraper):
                 seen_urls.add(full_url)
 
                 title_text = a_tag.get_text(" ", strip=True)
-                if len(title_text) < 8 or is_non_civil_service_ilan(self.source_name, title_text):
+                if len(title_text) < 8 or title_text.strip() == "404":
                     continue
 
                 detail = self._scrape_detail(full_url, title_text)

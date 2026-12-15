@@ -45,13 +45,27 @@ DIRECT_CE_PATTERNS = [
     r"bilgisayar\s+ve\s+yazılım\s+mühendis",
     r"yazılım\s+ve\s+bilgisayar\s+mühendis",
     r"bilgisayar\s*/\s*yazılım\s+mühendis",
+    r"mühendis\s*\(\s*bilgisayar",
+    r"bilgisayar\s+müh\.",
+    r"yazılım\s+müh\.",
     r"sözleşmeli\s+bilişim\s+personeli",
+    r"\bbilgisayar\s*(?:,|ve|veya|/)\s*(?:yazılım|adli\s+bilişim|yapay\s+zek[aâ]|bilişim\s+sistemleri|elektrik|elektronik|endüstri|makine|kontrol|siber\s+güvenlik|ilanda\s+(?:sayılan|belirtilen|tek\s+tek\s+sayılan))[^.;]{0,180}müh",
+    r"(?:elektrik(?:-elektronik)?|elektronik|endüstri|yazılım|bilişim\s+sistemleri)\s*(?:,|ve|veya|/)\s*bilgisayar[^.;]{0,100}müh",
+    r"bilgisayar-bilişim-yapay\s+zek[aâ]",
+    r"dört\s+yıllık\s+bilgisayar",
 ]
 
-# SADECE 4001 Nitelik Kodu (Herhangi bir lisans programı ortak havuzu)
+# SADECE 4001 Nitelik Kodu veya Mühendislik Fakültesi ortak havuzu
 SHARED_POOL_PATTERNS = [
     r"\b4001\b",
     r"herhangi\s+bir\s+lisans\s+programından\s+mezun",
+    r"tüm\s+mühendislik\s+(?:bölümleri|fakülteleri|programları|dalları)",
+    r"herhangi\s+bir\s+mühendislik\s+(?:bölümünden|programından|fakültesinden)",
+    r"mühendislik\s+(?:veya\s+mimarlık\s+)?fakültes(?:i|inden)\s+mezun",
+    r"mühendislik\s+fakültesi\s+ortak\s+havuz",
+    r"ortak\s+havuz\s*·?\s*tüm\s+mühendislikler",
+    r"ortak\s+havuz\s*\(\s*mühendislik\s+fakültesi\s*\)",
+    r"fen\s+ve\s+mühendislik\s+bilimleri",
 ]
 
 # Deneyim şartı sinyalleri (etiketleme / özet için bilgi amaçlı tutulur)
