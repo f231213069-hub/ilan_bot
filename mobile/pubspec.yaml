@@ -18,6 +18,10 @@ dependencies:
   firebase_core: ^3.4.0
   firebase_messaging: ^15.1.0
   cupertino_icons: ^1.0.8
+  flutter_local_notifications: ^20.1.0
+  workmanager: ^0.10.10
+  shared_preferences: ^2.5.6
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

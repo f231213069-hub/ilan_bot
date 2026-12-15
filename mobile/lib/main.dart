@@ -9,15 +9,31 @@ import 'core/constants.dart';
 import 'core/theme.dart';
 import 'presentation/screens/home_screen.dart';
 import 'providers/ilan_providers.dart';
+import 'services/background_sync_service.dart';
+import 'services/notification_service.dart';
 
-Future<void> _initPushNotifications() async {
+Future<void> _initOptionalFirebasePush() async {
   try {
     await Firebase.initializeApp();
     final messaging = FirebaseMessaging.instance;
     await messaging.requestPermission();
     await messaging.subscribeToTopic(AppConstants.fcmTopicCeAlerts);
   } catch (_) {
-    // google-services.json eklenmemişse uygulama çökmeden devam eder
+    // google-services.json eklenmemişse uygulama çökmeden devam eder.
+    // Birincil bildirim motoru WorkManager + Local Notifications'dır.
+  }
+}
+
+Future<void> _initLocalNotificationsAndBackgroundSync() async {
+  try {
+    await NotificationService.instance.init(requestPermission: true);
+  } catch (_) {
+    // Bildirim izni/kurulumu hata verirse uygulama açılışını engelleme.
+  }
+  try {
+    await BackgroundSyncService.initialize();
+  } catch (_) {
+    // WorkManager kurulumu desteklenmeyen platformlarda sessizce atlanır.
   }
 }
 
@@ -29,10 +45,11 @@ Future<void> main() async {
 
   await Supabase.initialize(
     url: AppConstants.supabaseUrl,
-    anonKey: AppConstants.supabaseAnonKey,
+    publishableKey: AppConstants.supabaseAnonKey,
   );
 
-  await _initPushNotifications();
+  await _initLocalNotificationsAndBackgroundSync();
+  await _initOptionalFirebasePush();
 
   runApp(const ProviderScope(child: KpssIlanApp()));
 }

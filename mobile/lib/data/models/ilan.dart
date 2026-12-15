@@ -7,6 +7,7 @@ class Ilan {
   final String? pdfUrl;
   final DateTime publishDate;
   final DateTime? deadline;
+  final DateTime? createdAt;
   final bool isActive;
   final bool isCeEligible;
   final bool isSharedPool;
@@ -29,6 +30,7 @@ class Ilan {
     this.pdfUrl,
     required this.publishDate,
     this.deadline,
+    this.createdAt,
     required this.isActive,
     required this.isCeEligible,
     required this.isSharedPool,
@@ -42,6 +44,61 @@ class Ilan {
     required this.summaryJson,
     required this.rawText,
   });
+
+  static const _nonCivilServiceSources = {
+    'iskur_kurum_disi',
+    'belediyeler',
+    'kamu_bankalari',
+    'tubitak_savunma',
+    'yok_akademik',
+  };
+  static final _workerTitle = RegExp(
+    r'\bisci(?:si|ler(?:i)?|lik|nin|ye|yi|den|leri[nm]e)?\b|\b4\s*/\s*d\b',
+  );
+  static final _otherEmploymentTitle = RegExp(
+    r'\b(?:ogretim\s+(?:uyesi|elemani|gorevlisi)|arastirma\s+gorevlisi|'
+    r'uzman\s+erbas|sozlesmeli\s+er)\b',
+  );
+  static final _workerRecruitment = RegExp(
+    r'\bisci(?:si)?\s+(?:statusunde\s+(?:\d+\s+)?(?:personel\s+)?)?'
+    r'(?:alim(?:i|ina|inda|inin)?|alinacak(?:tir)?|alacaktir)\b',
+  );
+  static final _laborContractRecruitment = RegExp(
+    r"\b4857\s+sayili\s+(?:is\s+)?kanun(?:u['’]?na|a)\s+(?:gore|tabi)\b\s*\)?\s*"
+    r'(?:belirsiz\s+sureli\s+)?(?:is\s+(?:sozlesmesi|akdi)\s+yapil|personel\s+istihdam\s+edil)',
+  );
+  static const _turkishLetters = {
+    'ı': 'i',
+    'ş': 's',
+    'ğ': 'g',
+    'ü': 'u',
+    'ö': 'o',
+    'ç': 'c',
+    '\u0307': '',
+  };
+  static final _turkishLetter = RegExp('[${_turkishLetters.keys.join()}]');
+
+  static String _normalizeTurkish(String text) => text
+      .replaceAll('İ', 'i')
+      .toLowerCase()
+      .replaceAllMapped(_turkishLetter, (match) => _turkishLetters[match[0]]!);
+
+  bool get isCivilServiceRecruitment {
+    // Eski Supabase ve Hive kayıtlarında işçi etiketi her zaman bulunmuyor.
+    final normalizedTitle = _normalizeTurkish(title);
+    if (_nonCivilServiceSources.contains(source) ||
+        title.trim() == '404' ||
+        _workerTitle.hasMatch(normalizedTitle) ||
+        _otherEmploymentTitle.hasMatch(normalizedTitle) ||
+        _workerTitle
+            .hasMatch(_normalizeTurkish('$categoryTag ${tags.join(' ')}'))) {
+      return false;
+    }
+
+    final normalizedText = _normalizeTurkish(rawText);
+    return !_workerRecruitment.hasMatch(normalizedText) &&
+        !_laborContractRecruitment.hasMatch(normalizedText);
+  }
 
   bool get isUrgent {
     if (!isActive || deadline == null) return false;
@@ -131,23 +188,24 @@ class Ilan {
       deadline: json['deadline'] != null
           ? DateTime.tryParse(json['deadline'].toString())
           : null,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
       isActive: json['is_active'] == true,
       isCeEligible: json['is_ce_eligible'] == true,
       isSharedPool: json['is_shared_pool'] == true,
       requiresExperience: json['requires_experience'] == true,
       categoryTag: json['category_tag']?.toString() ?? 'Diger',
-      tags: (json['tags'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const [],
+      tags:
+          (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+              const [],
       kpssType: json['kpss_type']?.toString(),
       minKpssScore: json['min_kpss_score'] != null
           ? double.tryParse(json['min_kpss_score'].toString())
           : null,
       ydsRequirement: json['yds_requirement']?.toString(),
-      quota: json['quota'] != null
-          ? int.tryParse(json['quota'].toString())
-          : null,
+      quota:
+          json['quota'] != null ? int.tryParse(json['quota'].toString()) : null,
       summaryJson: (json['summary_json'] is Map<String, dynamic>)
           ? Map<String, dynamic>.from(json['summary_json'])
           : <String, dynamic>{},
@@ -164,6 +222,7 @@ class Ilan {
         'pdf_url': pdfUrl,
         'publish_date': publishDate.toIso8601String(),
         'deadline': deadline?.toIso8601String(),
+        'created_at': createdAt?.toIso8601String(),
         'is_active': isActive,
         'is_ce_eligible': isCeEligible,
         'is_shared_pool': isSharedPool,

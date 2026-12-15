@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
+import '../../data/models/ilan.dart';
 import '../../providers/ilan_providers.dart';
 import '../widgets/dashboard_card.dart';
 import '../widgets/ilan_card.dart';
@@ -14,258 +16,337 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  int _tabIndex = 0; // 0: PC & Yazılım Müh. (+ SBP + 4001), 1: Diğer İlanlar
+  int _tabIndex = 0;
+  final ScrollController _ceScrollController = ScrollController();
+  final ScrollController _otherScrollController = ScrollController();
 
-  static const _ceTags = [
-    '4531 / Müh.',
-    'SBP',
-    '4001',
-    'Uzman Yrd.',
-    'Mülakatsız',
-    'Mülakatlı',
-    '4/B',
-  ];
-
-  static const _otherTags = [
-    '4/B',
-    'Uzman Yrd.',
-    'Açıktan',
-    'Akademik',
-    'İşçi',
-    'Mülakatsız',
-  ];
+  @override
+  void dispose() {
+    _ceScrollController.dispose();
+    _otherScrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
-    ref.invalidate(allIlanlarProvider);
-    ref.invalidate(dashboardStatsProvider);
+    await ref.read(allIlanlarProvider.notifier).refresh();
+  }
+
+  void _selectTab(int index) {
+    if (_tabIndex == index) {
+      final controller =
+          index == 0 ? _ceScrollController : _otherScrollController;
+      if (controller.hasClients) {
+        controller.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
+    setState(() => _tabIndex = index);
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final statsAsync = ref.watch(dashboardStatsProvider);
-    final onlyActive = ref.watch(onlyActiveProvider);
-    final selectedTag = ref.watch(selectedTagProvider);
-    final themeMode = ref.watch(themeModeProvider);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final allAsync = ref.watch(allIlanlarProvider);
+    final ceAsync = ref.watch(ceIlanlarProvider);
+    final otherAsync = ref.watch(otherIlanlarProvider);
+    final isLive = ref.watch(realtimeConnectedProvider);
 
-    final activeBucket = _tabIndex == 0 ? IlanBucket.ce : IlanBucket.other;
-    final ilanlarAsync = ref.watch(filteredIlanlarProvider(activeBucket));
-    final tagOptions = _tabIndex == 0 ? _ceTags : _otherTags;
+    final ceCount = ceAsync.valueOrNull?.length;
+    final otherCount = otherAsync.valueOrNull?.length;
 
     return Scaffold(
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
+            DecoratedBox(
               decoration: BoxDecoration(
-                color: cs.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
+                color: colors.primaryContainer,
+                borderRadius: BorderRadius.circular(11),
               ),
-              child: Icon(Icons.workspaces_rounded,
-                  size: 18, color: cs.primary),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Icon(
+                  Icons.account_balance_rounded,
+                  size: 19,
+                  color: colors.onPrimaryContainer,
+                ),
+              ),
             ),
             const SizedBox(width: 10),
-            const Text('Kamu İlan Takip'),
+            const Flexible(child: Text('Kamu İlan Takip')),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Tema Değiştir',
+            tooltip: isDark ? 'Açık temaya geç' : 'Koyu temaya geç',
             icon: Icon(
-              themeMode == ThemeMode.dark
-                  ? Icons.light_mode_rounded
-                  : Icons.dark_mode_rounded,
-              size: 21,
+              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
             ),
-            onPressed: () {
-              ref.read(themeModeProvider.notifier).state =
-                  themeMode == ThemeMode.dark
-                      ? ThemeMode.light
-                      : ThemeMode.dark;
-            },
+            onPressed: () => ref.read(themeModeProvider.notifier).state =
+                isDark ? ThemeMode.light : ThemeMode.dark,
           ),
           IconButton(
-            tooltip: 'Yenile',
-            icon: const Icon(Icons.refresh_rounded, size: 22),
-            onPressed: _refresh,
+            tooltip: 'İlanları yenile',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: allAsync.isLoading ? null : _refresh,
           ),
           const SizedBox(width: 4),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: CustomScrollView(
-          slivers: [
-            // 1. Üst Sayaç / Dashboard Kartı (Kaydırdıkça yukarı kayar, ekranı daraltmaz!)
-            SliverToBoxAdapter(
-              child: statsAsync.when(
-                data: (stats) => DashboardCard(stats: stats),
-                loading: () => const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: LinearProgressIndicator(minHeight: 3),
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: IndexedStack(
+              index: _tabIndex,
+              children: [
+                _IlanTabView(
+                  key: const ValueKey('tab_ce_ilanlar'),
+                  controller: _ceScrollController,
+                  ilanlarAsync: ceAsync,
+                  onRefresh: _refresh,
+                  headerTitle: 'PC Müh. İlanları',
+                  headerSubtitle: '4531 • Yazılım • SBP • Ortak Havuz',
+                  sectionLabel: 'Bilgisayar Mühendisliğine Uygun İlanlar',
+                  emptyMessage:
+                      'Şu an kriterlere uygun PC Mühendisliği ilanı bulunmuyor.',
+                  accentColor: AppTheme.brandIndigo,
+                  headerIcon: Icons.computer_rounded,
+                  isLive: isLive,
                 ),
-                error: (_, __) => const SizedBox.shrink(),
-              ),
+                _IlanTabView(
+                  key: const ValueKey('tab_other_ilanlar'),
+                  controller: _otherScrollController,
+                  ilanlarAsync: otherAsync,
+                  onRefresh: _refresh,
+                  headerTitle: 'Diğer Memur İlanları',
+                  headerSubtitle: 'Genel Memur • Büro • Sağlık • Zabıta vb.',
+                  sectionLabel: 'Diğer Kamu & Memur İlanları',
+                  emptyMessage: 'Şu an diğer memur ilanı bulunmuyor.',
+                  accentColor: const Color(0xFF0F766E),
+                  headerIcon: Icons.account_balance_rounded,
+                  isLive: isLive,
+                ),
+              ],
             ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.outlineVariant)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tabIndex,
+          onDestinationSelected: _selectTab,
+          destinations: [
+            NavigationDestination(
+              icon: _TabBadgeIcon(
+                icon: Icons.computer_outlined,
+                count: ceCount,
+              ),
+              selectedIcon: _TabBadgeIcon(
+                icon: Icons.computer_rounded,
+                count: ceCount,
+              ),
+              label: 'PC Müh. İlanları',
+            ),
+            NavigationDestination(
+              icon: _TabBadgeIcon(
+                icon: Icons.account_balance_outlined,
+                count: otherCount,
+              ),
+              selectedIcon: _TabBadgeIcon(
+                icon: Icons.account_balance_rounded,
+                count: otherCount,
+              ),
+              label: 'Diğer Memur İlanları',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-            // 2. Modern Arama Çubuğu
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: _tabIndex == 0
-                        ? 'Kurum, mühendis, SBP veya 4001 ara...'
-                        : 'Büro personeli, kurum veya unvan ara...',
-                    hintStyle: TextStyle(
-                      fontSize: 13.5,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    prefixIcon: Icon(Icons.search_rounded,
-                        size: 20, color: cs.onSurfaceVariant),
-                    filled: true,
-                    fillColor: cs.surface,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 11),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: cs.outlineVariant),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: cs.primary, width: 1.4),
-                    ),
+class _TabBadgeIcon extends StatelessWidget {
+  const _TabBadgeIcon({required this.icon, required this.count});
+
+  final IconData icon;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == null) {
+      return Icon(icon);
+    }
+    return Badge(
+      label: Text(count! > 999 ? '999+' : '$count'),
+      child: Icon(icon),
+    );
+  }
+}
+
+class _IlanTabView extends StatelessWidget {
+  const _IlanTabView({
+    super.key,
+    required this.controller,
+    required this.ilanlarAsync,
+    required this.onRefresh,
+    required this.headerTitle,
+    required this.headerSubtitle,
+    required this.sectionLabel,
+    required this.emptyMessage,
+    required this.accentColor,
+    required this.headerIcon,
+    required this.isLive,
+  });
+
+  final ScrollController controller;
+  final AsyncValue<List<Ilan>> ilanlarAsync;
+  final Future<void> Function() onRefresh;
+  final String headerTitle;
+  final String headerSubtitle;
+  final String sectionLabel;
+  final String emptyMessage;
+  final Color accentColor;
+  final IconData headerIcon;
+  final bool isLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: CustomScrollView(
+        controller: controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: ilanlarAsync.when(
+          data: (ilanlar) {
+            final activeCount = ilanlar.where((ilan) => ilan.isActive).length;
+            return [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: DashboardCard(
+                    title: headerTitle,
+                    subtitle: headerSubtitle,
+                    total: ilanlar.length,
+                    active: activeCount,
+                    accentColor: accentColor,
+                    icon: headerIcon,
+                    isLive: isLive,
                   ),
-                  onChanged: (v) =>
-                      ref.read(searchQueryProvider.notifier).state = v,
                 ),
               ),
-            ),
-
-            // 3. Yatay Filtre Çipleri
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 38,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: const Text('Sadece Aktif'),
-                        selected: onlyActive,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (v) =>
-                            ref.read(onlyActiveProvider.notifier).state = v,
-                      ),
-                    ),
-                    for (final tag in tagOptions)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(tag),
-                          selected: selectedTag == tag,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) {
-                            ref.read(selectedTagProvider.notifier).state =
-                                selectedTag == tag ? null : tag;
-                          },
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          sectionLabel,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                  ],
+                      Text(
+                        '${ilanlar.length} kayıt',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-
-            const SliverToBoxAdapter(child: SizedBox(height: 6)),
-
-            // 4. İlan Kartları Listesi
-            ilanlarAsync.when(
-              data: (ilanlar) {
-                if (ilanlar.isEmpty) {
-                  return SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.inbox_outlined,
-                                size: 44, color: cs.onSurfaceVariant),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Bu filtreye uygun ilan bulunamadı.',
-                              style: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }
-                return SliverPadding(
-                  padding: const EdgeInsets.only(bottom: 20),
+              if (ilanlar.isEmpty)
+                _ListMessage(
+                  icon: Icons.inbox_outlined,
+                  title: emptyMessage,
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 16),
                   sliver: SliverList.builder(
                     itemCount: ilanlar.length,
                     itemBuilder: (context, index) {
                       final ilan = ilanlar[index];
                       return IlanCard(
+                        key: ValueKey(ilan.id),
                         ilan: ilan,
                         onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
+                          MaterialPageRoute<void>(
                             builder: (_) => DetailScreen(ilan: ilan),
                           ),
                         ),
                       );
                     },
                   ),
-                );
-              },
-              loading: () => const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (err, _) => SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text('Veriler yüklenemedi: $err'),
-                  ),
                 ),
+            ];
+          },
+          loading: () => const [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ],
+          error: (_, __) => [
+            _ListMessage(
+              icon: Icons.cloud_off_outlined,
+              title: 'İlanlar yüklenemedi.',
+              action: OutlinedButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Tekrar dene'),
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
-        ),
-        child: NavigationBar(
-          selectedIndex: _tabIndex,
-          onDestinationSelected: (idx) {
-            setState(() => _tabIndex = idx);
-            ref.read(selectedTagProvider.notifier).state = null;
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.terminal_outlined),
-              selectedIcon: Icon(Icons.terminal_rounded),
-              label: 'PC & Yazılım / 4001',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.account_balance_outlined),
-              selectedIcon: Icon(Icons.account_balance_rounded),
-              label: 'Diğer Kamu İlanları',
-            ),
-          ],
+    );
+  }
+}
+
+class _ListMessage extends StatelessWidget {
+  const _ListMessage({required this.icon, required this.title, this.action});
+
+  final IconData icon;
+  final String title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 38, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+              if (action != null) ...[const SizedBox(height: 12), action!],
+            ],
+          ),
         ),
       ),
     );
